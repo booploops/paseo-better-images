@@ -1,0 +1,8 @@
+{
+  "id": "better-images",
+  "name": "Better images",
+  "description": "Full-size chat images with zoom, pan, and save on desktop and mobile.",
+  "requirements": {
+    "paseo": ">=0.16.0"
+  }
+}
