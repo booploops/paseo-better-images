@@ -4,7 +4,7 @@ A Paseo plugin for chat images. On desktop, Paseo's viewer keeps pictures inside
 
 This plugin replaces those embeds:
 
-- **Fit** shows the whole image at the width of the message. Small icons stay their real size. Screenshots are not cropped or capped at a short preview.
+- **Fit** shows the whole image at the width of the message, up to a maximum height. The default is 720 px, so a high-resolution screenshot on a large monitor stays in view. Small icons stay their real size. Change the height, or remove the limit, under Settings → Better images. The choice is saved on that device. Full screen ignores it.
 - **100%** shows the pixels. A large image sits in a window you can drag.
 - **Zoom** uses the plus and minus buttons on every device, a pinch on a phone, and the mouse wheel on desktop. In the full-screen view, arrow keys pan and Escape closes.
 - **Save** downloads the file on desktop and in the browser. In the iOS and Android apps it opens the system share sheet (Save Image, Files, or Photos). On a phone browser it uses the same share sheet when the browser allows sharing a file.

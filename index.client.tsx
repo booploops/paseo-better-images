@@ -1,6 +1,7 @@
 import type { PluginClientContext, PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { z } from "zod";
 import { ImageEmbed } from "./client/embed.tsx";
+import { ImageSettingsScreen } from "./client/settings.tsx";
 import { TextBlock } from "./client/text-block.tsx";
 import { pieceFromImagePath, piecesFromAssistant, piecesFromUser, type TimelinePiece } from "./shared/segments.ts";
 
@@ -51,6 +52,13 @@ function uploadsFrom(value: unknown): UploadRecord[] {
 }
 
 export default function contribute(client: PluginClientContext) {
+  const removeSettings = client.addSettingsScreen({
+    id: "images",
+    title: "Better images",
+    icon: "Image",
+    Component: ImageSettingsScreen,
+  });
+
   const removeAssistant = client.addTimelineTransformer({
     id: "better-images-assistant",
     query: { itemType: "assistant_message" },
@@ -102,6 +110,7 @@ export default function contribute(client: PluginClientContext) {
   });
 
   return () => {
+    removeSettings();
     removeAssistant();
     removeUser();
     removeTool();

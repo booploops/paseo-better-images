@@ -1,9 +1,10 @@
 import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
-import { useAgent } from "@getpaseo/plugin/client";
+import { useAgent, useSettings } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dimensions, Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { formatBytes, formatScale, stepScale } from "../shared/scale.ts";
+import { DEFAULT_INLINE_MAX_HEIGHT, effectiveInlineMaxHeight, formatBytes, formatScale, inlinePreviewBox, stepScale } from "../shared/scale.ts";
+import { imageSettings } from "../shared/settings.ts";
 import { imageLabel, saveName } from "../shared/source.ts";
 import { ImageControls } from "./controls.tsx";
 import { useLoadedImage } from "./load.ts";
@@ -34,8 +35,12 @@ export function ImageEmbed({ item, agentId, theme, layout }: PluginTimelineItemP
   const image = loaded.image;
   const known = image?.width && image.height ? { width: image.width, height: image.height } : measured;
   const natural = known && known.width > 0 && known.height > 0 ? known : null;
-  const widthFactor = natural && column > 0 ? Math.min(1, column / natural.width) : 1;
-  const displayed = choice.mode === "width" ? widthFactor : choice.factor;
+  const settings = useSettings(imageSettings);
+  const configuredMax = settings.status === "ready" ? settings.values.inlineMaxHeight : DEFAULT_INLINE_MAX_HEIGHT;
+  const maxHeight = effectiveInlineMaxHeight(configuredMax, windowHeight);
+  const box = natural && column > 0 ? inlinePreviewBox(natural, column, maxHeight) : null;
+  const fitScale = box?.scale ?? 1;
+  const displayed = choice.mode === "width" ? fitScale : choice.factor;
   const compact = layout.compact;
   const styles = useMemo(() => createStyles(theme), [theme]);
 
@@ -75,9 +80,9 @@ export function ImageEmbed({ item, agentId, theme, layout }: PluginTimelineItemP
   }, [compact, image, item.data.alt, item.data.src, layout.platform, toast]);
 
   const detail = imageDetail(image);
-  const stageHeight = natural
-    ? Math.max(160, Math.min(windowHeight * (compact ? 0.62 : 0.72), natural.height * choice.factor))
-    : 160;
+  const windowCap = windowHeight * (compact ? 0.62 : 0.72);
+  const stageLimit = maxHeight == null ? windowCap : Math.min(windowCap, maxHeight);
+  const stageHeight = natural ? Math.max(160, Math.min(stageLimit, natural.height * choice.factor)) : 160;
 
   return (
     <View style={styles.card}>
@@ -87,7 +92,7 @@ export function ImageEmbed({ item, agentId, theme, layout }: PluginTimelineItemP
         scaleLabel={choice.mode === "width" ? "Fit" : formatScale(displayed)}
         fitActive={choice.mode === "width"}
         actualActive={choice.mode === "factor" && Math.abs(choice.factor - 1) < 0.02}
-        onStep={(direction) => setChoice({ mode: "factor", factor: stepScale(displayed, direction, widthFactor) })}
+        onStep={(direction) => setChoice({ mode: "factor", factor: stepScale(displayed, direction, fitScale) })}
         onFit={() => setChoice({ mode: "width", factor: 1 })}
         onActual={() => setChoice({ mode: "factor", factor: 1 })}
         onSave={() => void onSave()}
@@ -100,7 +105,7 @@ export function ImageEmbed({ item, agentId, theme, layout }: PluginTimelineItemP
       <View style={styles.canvas} onLayout={(event) => setColumn(event.nativeEvent.layout.width)}>
         {loaded.status === "loading" ? <Text style={styles.message}>Loading the image…</Text> : null}
         {loaded.status === "error" || failed ? <Text style={styles.error}>{loaded.error ?? "The image could not be displayed."}</Text> : null}
-        {image && !failed && choice.mode === "width" && natural && column > 0 ? (
+        {image && !failed && choice.mode === "width" && box ? (
           <Pressable accessibilityRole="button" accessibilityLabel={`Open ${label}`} onPress={() => setOpen(true)}>
             <Image
               source={{ uri: image.uri }}
@@ -108,7 +113,7 @@ export function ImageEmbed({ item, agentId, theme, layout }: PluginTimelineItemP
               resizeMode="contain"
               onError={() => setFailed(true)}
               onLoad={rememberSize}
-              style={{ width: Math.min(column, natural.width), height: Math.min(column, natural.width) * (natural.height / natural.width), alignSelf: "center" }}
+              style={{ width: box.width, height: box.height, alignSelf: "center" }}
             />
           </Pressable>
         ) : null}

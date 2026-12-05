@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clampScale, formatBytes, stepScale } from "../shared/scale.ts";
+import { clampScale, effectiveInlineMaxHeight, formatBytes, inlinePreviewBox, stepScale } from "../shared/scale.ts";
+import { imageSettings } from "../shared/settings.ts";
 import { pieceFromImagePath, piecesFromAssistant, piecesFromUser, splitMessage } from "../shared/segments.ts";
 import { classifySource, imageLabel, saveName } from "../shared/source.ts";
 
@@ -59,6 +60,32 @@ test("file URLs, windows paths, and labels", () => {
   assert.equal(classifySource("file:///tmp/notes.txt").kind, "none");
   assert.equal(imageLabel("file:///tmp/hash.png", "Image"), "hash.png");
   assert.equal(saveName("https://cdn.example/a.webp?x=1", "Chart", "image/png"), "a.png");
+});
+
+test("an inline preview fits the column and the height cap without enlarging the picture", () => {
+  const wide = inlinePreviewBox({ width: 3840, height: 2160 }, 1600, 720);
+  assert.ok(Math.abs(wide.width - 1280) < 0.01);
+  assert.ok(Math.abs(wide.height - 720) < 0.01);
+  assert.ok(Math.abs(wide.scale - 720 / 2160) < 0.0001);
+
+  const columnBound = inlinePreviewBox({ width: 1920, height: 1080 }, 800, 720);
+  assert.ok(Math.abs(columnBound.width - 800) < 0.01);
+  assert.ok(Math.abs(columnBound.height - 450) < 0.01);
+
+  const small = inlinePreviewBox({ width: 800, height: 600 }, 1000, 720);
+  assert.deepEqual(small, { width: 800, height: 600, scale: 1 });
+
+  const tall = inlinePreviewBox({ width: 1170, height: 2532 }, 800, 720);
+  assert.ok(Math.abs(tall.height - 720) < 0.01);
+  assert.ok(tall.width < 800);
+
+  const uncapped = inlinePreviewBox({ width: 3840, height: 2160 }, 1600, null);
+  assert.ok(Math.abs(uncapped.height - 900) < 0.01);
+  assert.equal(effectiveInlineMaxHeight(720, 2000), 720);
+  assert.equal(effectiveInlineMaxHeight(720, 600), 420);
+  assert.equal(effectiveInlineMaxHeight(null, 2000), null);
+  assert.deepEqual(imageSettings.schema.parse({}), { inlineMaxHeight: 720 });
+  assert.equal(imageSettings.schema.parse({ inlineMaxHeight: null }).inlineMaxHeight, null);
 });
 
 test("zoom steps stay inside the range that can still show the whole image", () => {
