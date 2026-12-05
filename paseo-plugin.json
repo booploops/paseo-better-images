@@ -2,6 +2,12 @@
   "id": "better-images",
   "name": "Better images",
   "description": "Full-size chat images with zoom, pan, and save on desktop and mobile.",
+  "media": [
+      "https://raw.githubusercontent.com/booploops/paseo-better-images/refs/heads/main/assets/desktop-inline.png",
+      "https://raw.githubusercontent.com/booploops/paseo-better-images/refs/heads/main/assets/desktop-full.png",
+      "https://raw.githubusercontent.com/booploops/paseo-better-images/refs/heads/main/assets/mobile-full.png",
+      "https://raw.githubusercontent.com/booploops/paseo-better-images/refs/heads/main/assets/mobile-inline.png"
+  ],
   "requirements": {
     "paseo": ">=0.16.0"
   }
