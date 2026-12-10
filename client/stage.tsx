@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Image, PanResponder, View } from "react-native";
+import { Image, PanResponder, View, type GestureResponderEvent, type PanResponderGestureState, type ImageProps } from "react-native";
 import { clampScale } from "../shared/scale.ts";
+import { beginTouchGesture, moveTouchGesture, clampPan, type TouchGesture } from "../shared/gestures.ts";
 import { bindWheel } from "./web.ts";
 
 interface Size {
@@ -22,6 +23,8 @@ export function ImageStage(props: {
   label: string;
   nudge: { id: number; x: number; y: number } | null;
   onFactor: (factor: number) => void;
+  onLoad?: ImageProps["onLoad"];
+  onError?: ImageProps["onError"];
 }) {
   const { uri, natural, viewport, mode, factor, onFactor } = props;
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -31,38 +34,54 @@ export function ImageStage(props: {
 
   useEffect(() => {
     setPan({ x: 0, y: 0 });
-  }, [mode, uri]);
+  }, [uri]);
 
-  const panRef = useRef(pan);
-  panRef.current = pan;
+  useEffect(() => {
+    if (mode === "fit") setPan({ x: 0, y: 0 });
+  }, [mode]);
+
+  const visiblePan = clampPan(pan, display, viewport);
+  const panRef = useRef(visiblePan);
+  panRef.current = visiblePan;
   const geometry = useRef({ scale, display, viewport, natural, fit });
   geometry.current = { scale, display, viewport, natural, fit };
   const onFactorRef = useRef(onFactor);
   onFactorRef.current = onFactor;
-  const start = useRef({ pan, scale, distance: 0 });
+  const start = useRef<TouchGesture | null>(null);
+  const wantsGesture = (event: GestureResponderEvent, gesture: PanResponderGestureState) => {
+    if (event.nativeEvent.touches.length >= 2) return true;
+    const box = geometry.current;
+    const larger = box.display.width > box.viewport.width + 1 || box.display.height > box.viewport.height + 1;
+    return larger && (Math.abs(gesture.dx) > 3 || Math.abs(gesture.dy) > 3);
+  };
+  const touchBox = () => ({ ...geometry.current, pan: panRef.current });
 
   const responder = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (event, gesture) => {
-        if ((event.nativeEvent.touches?.length ?? 0) >= 2) return true;
-        const box = geometry.current;
-        const larger = box.display.width > box.viewport.width + 1 || box.display.height > box.viewport.height + 1;
-        return larger && (Math.abs(gesture.dx) > 3 || Math.abs(gesture.dy) > 3);
-      },
+      // Capture a second finger before the inline Pressable or chat scroller takes the gesture.
+      onStartShouldSetPanResponderCapture: (event) => event.nativeEvent.touches.length >= 2,
+      onMoveShouldSetPanResponderCapture: wantsGesture,
+      onMoveShouldSetPanResponder: wantsGesture,
       onPanResponderGrant: (event) => {
-        const distance = touchDistance(event.nativeEvent.touches);
-        start.current = { pan: panRef.current, scale: geometry.current.scale, distance: distance ?? 0 };
+        start.current = beginTouchGesture(touchPoints(event), touchBox());
       },
-      onPanResponderMove: (event, gesture) => {
-        const distance = touchDistance(event.nativeEvent.touches);
-        const origin = start.current;
-        if (distance && origin.distance > 0) {
-          onFactorRef.current(clampScale(origin.scale * (distance / origin.distance), geometry.current.fit));
-          return;
+      onPanResponderMove: (event) => {
+        const points = touchPoints(event);
+        const box = touchBox();
+        const next = moveTouchGesture(start.current ?? beginTouchGesture(points, box), points, box);
+        start.current = next.origin;
+        panRef.current = next.pan;
+        setPan(next.pan);
+        if (next.scale !== box.scale) {
+          // Touch events can arrive before React commits the parent's new factor.
+          geometry.current = { ...geometry.current, scale: next.scale,
+            display: { width: box.natural.width * next.scale, height: box.natural.height * next.scale } };
+          onFactorRef.current(next.scale);
         }
-        const box = geometry.current;
-        setPan(clampPan({ x: origin.pan.x + gesture.dx, y: origin.pan.y + gesture.dy }, box.display, box.viewport));
       },
+      onPanResponderRelease: () => { start.current = null; },
+      onPanResponderTerminate: () => { start.current = null; },
+      onPanResponderTerminationRequest: () => false,
     }),
   ).current;
 
@@ -101,33 +120,25 @@ export function ImageStage(props: {
   }, []);
   useEffect(() => () => unbind.current?.(), []);
 
-  const left = (viewport.width - display.width) / 2 + pan.x;
-  const top = (viewport.height - display.height) / 2 + pan.y;
+  const left = (viewport.width - display.width) / 2 + visiblePan.x;
+  const top = (viewport.height - display.height) / 2 + visiblePan.y;
 
   return (
     <View ref={setNode} style={{ width: viewport.width, height: viewport.height, overflow: "hidden" }} {...responder.panHandlers}>
-      <Image
-        source={{ uri }}
-        accessibilityLabel={props.label}
-        resizeMode="contain"
-        style={{ position: "absolute", left, top, width: display.width, height: display.height }}
-      />
+      <View pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, width: viewport.width, height: viewport.height }}>
+        <Image
+          source={{ uri }}
+          accessibilityLabel={props.label}
+          onLoad={props.onLoad}
+          onError={props.onError}
+          resizeMode="contain"
+          style={{ position: "absolute", left, top, width: display.width, height: display.height }}
+        />
+      </View>
     </View>
   );
 }
 
-function touchDistance(touches: readonly { pageX: number; pageY: number }[] | undefined): number | null {
-  const first = touches?.[0];
-  const second = touches?.[1];
-  if (!first || !second) return null;
-  return Math.hypot(first.pageX - second.pageX, first.pageY - second.pageY);
-}
-
-function clampPan(pan: { x: number; y: number }, display: Size, viewport: Size): { x: number; y: number } {
-  const limitX = Math.max(0, (display.width - viewport.width) / 2) + 48;
-  const limitY = Math.max(0, (display.height - viewport.height) / 2) + 48;
-  return {
-    x: Math.min(limitX, Math.max(-limitX, pan.x)),
-    y: Math.min(limitY, Math.max(-limitY, pan.y)),
-  };
+function touchPoints(event: GestureResponderEvent) {
+  return event.nativeEvent.touches.map((touch) => ({ identifier: touch.identifier, x: touch.locationX, y: touch.locationY }));
 }
