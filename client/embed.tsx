@@ -80,9 +80,6 @@ export function ImageEmbed({ item, agentId, theme, layout }: PluginTimelineItemP
   }, [compact, image, item.data.alt, item.data.src, layout.platform, toast]);
 
   const detail = imageDetail(image);
-  const windowCap = windowHeight * (compact ? 0.62 : 0.72);
-  const stageLimit = maxHeight == null ? windowCap : Math.min(windowCap, maxHeight);
-  const stageHeight = natural ? Math.max(160, Math.min(stageLimit, natural.height * choice.factor)) : 160;
 
   return (
     <View style={styles.card}>
@@ -105,29 +102,22 @@ export function ImageEmbed({ item, agentId, theme, layout }: PluginTimelineItemP
       <View style={styles.canvas} onLayout={(event) => setColumn(event.nativeEvent.layout.width)}>
         {loaded.status === "loading" ? <Text style={styles.message}>Loading the image…</Text> : null}
         {loaded.status === "error" || failed ? <Text style={styles.error}>{loaded.error ?? "The image could not be displayed."}</Text> : null}
-        {image && !failed && choice.mode === "width" && box ? (
+        {image && !failed && natural && box && column > 0 ? (
           <Pressable accessibilityRole="button" accessibilityLabel={`Open ${label}`} onPress={() => setOpen(true)}>
-            <Image
-              source={{ uri: image.uri }}
-              accessibilityLabel={label}
-              resizeMode="contain"
+            <ImageStage
+              uri={image.uri}
+              natural={natural}
+              // Keep the viewport and stage mounted when a pinch leaves Fit mode.
+              viewport={{ width: column, height: box.height }}
+              mode={choice.mode === "width" ? "fit" : "factor"}
+              factor={choice.factor}
+              label={label}
+              nudge={null}
               onError={() => setFailed(true)}
               onLoad={rememberSize}
-              style={{ width: box.width, height: box.height, alignSelf: "center" }}
+              onFactor={(factor) => setChoice({ mode: "factor", factor })}
             />
           </Pressable>
-        ) : null}
-        {image && !failed && choice.mode === "factor" && natural && column > 0 ? (
-          <ImageStage
-            uri={image.uri}
-            natural={natural}
-            viewport={{ width: column, height: stageHeight }}
-            mode="factor"
-            factor={choice.factor}
-            label={label}
-            nudge={null}
-            onFactor={(factor) => setChoice({ mode: "factor", factor })}
-          />
         ) : null}
         {image && !failed && !natural ? (
           <Image
